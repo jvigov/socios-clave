@@ -520,14 +520,17 @@ const ref=id=>col("socios").doc(id);
    Módulo aparte: no modifica la lógica existente de la app. */
 let nuevos=[],nvCargado=false;
 /* Casos registrados solos en offix (solo lectura desde la app). Tabla casos_socios: número y estado, nunca teléfonos. */
-const NV_CASOS_URL="https://uzsmqgzpmshaxklkhhvy.supabase.co/rest/v1/casos_socios?select=codigo,oficina,numero_caso,estado,registrado_at,respondido_at";
+const NV_CASOS_URL="https://uzsmqgzpmshaxklkhhvy.supabase.co/rest/v1/casos_socios?select=codigo,oficina,numero_caso,estado,registrado_at,respondido_at,revisar_ya,revisado_at";
 const NV_CASOS_KEY="sb_publishable_mB6LgIoaI7FGdUOCEF4WTw_BUDj-0C-";
 let nvCasos={};
 async function cargarCasos(){try{const r=await fetch(NV_CASOS_URL,{headers:{apikey:NV_CASOS_KEY},cache:"no-store"});if(!r.ok)return;const o={};(await r.json()).forEach(c=>o[c.codigo]=c);nvCasos=o;}catch(e){}}
 function nvCasoTxt(n){const c=nvCasos[n.codigo];return `Hola, por favor su apoyo con el caso ${c.numero_caso} (oficina ${n.oficina||c.oficina}). Solicito número de contacto y nacionalidad de:\n\n${n.codigo} // ${String(n.nombre||"").replace(/\s+/g," ").trim().toUpperCase()}`;}
 function nvCasoHtml(n){const c=nvCasos[n.codigo];if(!c)return"";const k=esc(n.codigo),num=c.numero_caso;
-  const t={registrando:"Registrando el caso…",registrado:"Esperando respuesta de soporte",respondido:"Respondido: datos copiados",revisar:"Respondido: revisa el caso en Tickets",comprobar:"Comprobar en Tickets si se registró"}[c.estado]||"";
-  return `<div style="margin:10px 0;padding:10px 12px;border-radius:12px;background:var(--accent-soft)"><b>${num?`Caso ${esc(num)}`:"Caso"}</b><div class="cmeta">${esc(t)}${c.registrado_at?" · registrado "+new Date(c.registrado_at).toLocaleDateString("es-PE",{day:"numeric",month:"short",timeZone:"America/Lima"}):""}</div>${num?`<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px"><button class="btn sm ghost" data-nv-numcaso="${k}">Copiar número</button>${c.estado==="registrado"?`<button class="btn sm ghost" data-nv-impulso="${k}">Copiar texto para soporte</button>`:""}</div>`:""}</div>`;}
+  const h=x=>new Date(x).toLocaleString("es-PE",{day:"numeric",month:"short",hour:"numeric",minute:"2-digit",timeZone:"America/Lima"});
+  const espera=c.estado==="registrado"&&!n.telefono;
+  const t=n.telefono?"Datos completos":{registrando:"Registrando el caso…",registrado:"Esperando respuesta de soporte",respondido:"Respondido: datos copiados",revisar:"Respondido: revisa el caso en Tickets",comprobar:"Comprobar en Tickets si se registró"}[c.estado]||"";
+  const nota=!espera?"":c.revisar_ya?"Revisión pedida: tu MacBook lo mira en unos 5 a 10 minutos":c.revisado_at?"Última revisión: "+h(c.revisado_at)+", sin respuesta":"";
+  return `<div style="margin:10px 0;padding:10px 12px;border-radius:12px;background:var(--accent-soft)"><b>${num?`Caso ${esc(num)}`:"Caso"}</b><div class="cmeta">${esc(t)}${c.registrado_at?" · registrado "+new Date(c.registrado_at).toLocaleDateString("es-PE",{day:"numeric",month:"short",timeZone:"America/Lima"}):""}</div>${nota?`<div class="cmeta">${esc(nota)}</div>`:""}${num?`<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px"><button class="btn sm ghost" data-nv-numcaso="${k}">Copiar número</button>${espera?`<button class="btn sm ghost" data-nv-impulso="${k}">Copiar texto para soporte</button>${c.revisar_ya?"":`<button class="btn sm" data-nv-revisar="${k}">Revisar respuesta ahora</button>`}`:""}</div>`:""}</div>`;}
 const NV_PREF={PE:"51",AR:"54",CO:"57",EC:"593",MX:"52",CL:"56",BO:"591",UY:"598",PY:"595",VE:"58",CR:"506",PA:"507",GT:"502",HN:"504",BR:"55",US:"1",PR:"1",DO:"1",ES:"34",FR:"33",IT:"39",PT:"351",DE:"49",AT:"43",BE:"32",NL:"31",LU:"352",IE:"353",GR:"30",CY:"357",MT:"356",HR:"385",SI:"386",SK:"421",EE:"372",LV:"371",LT:"370",FI:"358"};
 const NV_FEM=/(a|ah|ys|iz|is|el|en|ine|ith|ét|elle|ry|beth)$/i;
 const NV_MASC_EXC=/^(luca|josua|joshua|nicola|garcia|elias|matias|tomas|jonas|lucas|andres)$/i;
@@ -618,14 +621,16 @@ function nvTarjeta(n){
   </div>`;
 }
 document.addEventListener("click",async e=>{
-  const b=e.target.closest("[data-nv-abrir],[data-nv-tab],[data-nv-caso],[data-nv-numcaso],[data-nv-impulso],[data-nv-gen],[data-nv-chat],[data-nv-ficha],[data-nv-bienv],[data-nv-vcf],[data-nv-add],[data-nv-desc],[data-nv-reabrir]");if(!b)return;
-  e.stopPropagation();const d=b.dataset;const n=nuevos.find(x=>x.codigo===(d.nvNumcaso||d.nvImpulso||d.nvGen||d.nvChat||d.nvFicha||d.nvBienv||d.nvVcf||d.nvAdd||d.nvDesc||d.nvReabrir));
+  const b=e.target.closest("[data-nv-abrir],[data-nv-tab],[data-nv-caso],[data-nv-numcaso],[data-nv-impulso],[data-nv-revisar],[data-nv-gen],[data-nv-chat],[data-nv-ficha],[data-nv-bienv],[data-nv-vcf],[data-nv-add],[data-nv-desc],[data-nv-reabrir]");if(!b)return;
+  e.stopPropagation();const d=b.dataset;const n=nuevos.find(x=>x.codigo===(d.nvNumcaso||d.nvImpulso||d.nvRevisar||d.nvGen||d.nvChat||d.nvFicha||d.nvBienv||d.nvVcf||d.nvAdd||d.nvDesc||d.nvReabrir));
   if("nvAbrir" in d){hojaNuevos();return;}
   if(d.nvTab){nvTab=d.nvTab;renderNuevos();return;}
   if(d.nvCaso){const ls=nvPend().filter(x=>!x.telefono&&!nvCasos[x.codigo]&&x.oficina===d.nvCaso);toast(await nvCopiar(nvCaso(ls))?`Caso copiado (${ls.length}). Pégalo en Registra tu caso`:"No se pudo copiar");return;}
   if(!n)return;
   if(d.nvNumcaso){toast(await nvCopiar(String(nvCasos[n.codigo]?.numero_caso||""))?"Número de caso copiado":"No se pudo copiar");return;}
   if(d.nvImpulso){toast(await nvCopiar(nvCasoTxt(n))?"Texto copiado. Pégalo a soporte":"No se pudo copiar");return;}
+  if(d.nvRevisar){let ok=false;try{const r=await fetch(NV_CASOS_URL.split("?")[0]+"?codigo=eq."+encodeURIComponent(n.codigo),{method:"PATCH",headers:{apikey:NV_CASOS_KEY,"Content-Type":"application/json",Prefer:"return=minimal"},body:JSON.stringify({revisar_ya:true})});ok=r.ok;}catch(_){}
+    if(ok)nvCasos[n.codigo].revisar_ya=true;toast(ok?"Pedido. Vuelve a abrir la app en unos 10 minutos":"No se pudo pedir. Revisa tu conexión");renderNuevos();return;}
   if(d.nvGen){await nvActualizar(n.codigo,{genero:nvGenero(n)==="socia"?"socio":"socia"});renderNuevos();return;}
   if(d.nvChat){const hr=new Date().getHours(),sal=hr<12?"Buenos días":hr<19?"Buenas tardes":"Buenas noches";window.open(`https://wa.me/${nvWa(n)}?text=${encodeURIComponent(`${sal} ${primer(nvTitle(n.nombre))}!`)}`,"_blank");return;}
   if(d.nvFicha){try{const blob=await nvFichaBlob(n);const f=new File([blob],`socio_${n.codigo}.png`,{type:"image/png"});
