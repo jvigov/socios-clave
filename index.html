@@ -519,6 +519,15 @@ const ref=id=>col("socios").doc(id);
    caso para pedir número → chat → ficha → bienvenida → contacto → Agregar a Socios Clave.
    Módulo aparte: no modifica la lógica existente de la app. */
 let nuevos=[],nvCargado=false;
+/* Casos registrados solos en offix (solo lectura desde la app). Tabla casos_socios: número y estado, nunca teléfonos. */
+const NV_CASOS_URL="https://uzsmqgzpmshaxklkhhvy.supabase.co/rest/v1/casos_socios?select=codigo,oficina,numero_caso,estado,registrado_at,respondido_at";
+const NV_CASOS_KEY="sb_publishable_mB6LgIoaI7FGdUOCEF4WTw_BUDj-0C-";
+let nvCasos={};
+async function cargarCasos(){try{const r=await fetch(NV_CASOS_URL,{headers:{apikey:NV_CASOS_KEY},cache:"no-store"});if(!r.ok)return;const o={};(await r.json()).forEach(c=>o[c.codigo]=c);nvCasos=o;}catch(e){}}
+function nvCasoTxt(n){const c=nvCasos[n.codigo];return `Hola, por favor su apoyo con el caso ${c.numero_caso} (oficina ${n.oficina||c.oficina}). Solicito número de contacto y nacionalidad de:\n\n${n.codigo} // ${String(n.nombre||"").replace(/\s+/g," ").trim().toUpperCase()}`;}
+function nvCasoHtml(n){const c=nvCasos[n.codigo];if(!c)return"";const k=esc(n.codigo),num=c.numero_caso;
+  const t={registrando:"Registrando el caso…",registrado:"Esperando respuesta de soporte",respondido:"Respondido: datos copiados",revisar:"Respondido: revisa el caso en Tickets",comprobar:"Comprobar en Tickets si se registró"}[c.estado]||"";
+  return `<div style="margin:10px 0;padding:10px 12px;border-radius:12px;background:var(--accent-soft)"><b>${num?`Caso ${esc(num)}`:"Caso"}</b><div class="cmeta">${esc(t)}${c.registrado_at?" · registrado "+new Date(c.registrado_at).toLocaleDateString("es-PE",{day:"numeric",month:"short",timeZone:"America/Lima"}):""}</div>${num?`<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px"><button class="btn sm ghost" data-nv-numcaso="${k}">Copiar número</button>${c.estado==="registrado"?`<button class="btn sm ghost" data-nv-impulso="${k}">Copiar texto para soporte</button>`:""}</div>`:""}</div>`;}
 const NV_PREF={PE:"51",AR:"54",CO:"57",EC:"593",MX:"52",CL:"56",BO:"591",UY:"598",PY:"595",VE:"58",CR:"506",PA:"507",GT:"502",HN:"504",BR:"55",US:"1",PR:"1",DO:"1",ES:"34",FR:"33",IT:"39",PT:"351",DE:"49",AT:"43",BE:"32",NL:"31",LU:"352",IE:"353",GR:"30",CY:"357",MT:"356",HR:"385",SI:"386",SK:"421",EE:"372",LV:"371",LT:"370",FI:"358"};
 const NV_FEM=/(a|ah|ys|iz|is|el|en|ine|ith|ét|elle|ry|beth)$/i;
 const NV_MASC_EXC=/^(luca|josua|joshua|nicola|garcia|elias|matias|tomas|jonas|lucas|andres)$/i;
@@ -560,7 +569,7 @@ async function nvFichaBlob(n){
   return await new Promise(r=>c.toBlob(r,"image/png"));
 }
 async function cargarNuevos(){
-  if(!sb)return;try{const {data,error}=await sb.from("socios_nuevos").select("*").order("created_at",{ascending:false});if(error)throw error;nuevos=data||[];}catch(e){nuevos=[];}
+  if(!sb)return;await cargarCasos();try{const {data,error}=await sb.from("socios_nuevos").select("*").order("created_at",{ascending:false});if(error)throw error;nuevos=data||[];}catch(e){nuevos=[];}
   nvCargado=true;if(vista==="inicio")renderInicio();if(hoja==="nuevos")renderNuevos();
 }
 async function nvActualizar(codigo,cambios){
@@ -577,10 +586,10 @@ function hojaNuevos(){hoja="nuevos";abrirHoja(`<div class="shero">${xBtn}<h2 id=
 function renderNuevos(){
   const el=$("#nvBody");if(!el)return;
   const lista=nuevos.filter(n=>(n.estado||"pendiente")===nvTab);
-  const sinTel=nvPend().filter(n=>!n.telefono);const porOf={};sinTel.forEach(n=>{(porOf[n.oficina]=porOf[n.oficina]||[]).push(n)});
+  const sinTel=nvPend().filter(n=>!n.telefono&&!nvCasos[n.codigo]);const porOf={};sinTel.forEach(n=>{(porOf[n.oficina]=porOf[n.oficina]||[]).push(n)});
   let h=`<div class="chips" style="padding:0 0 4px">${[["pendiente","Por atender"],["agregado","Agregados"],["descartado","Descartados"]].map(([k,t])=>`<button class="chip" data-nv-tab="${k}" aria-pressed="${nvTab===k}">${t} <span class="mono" style="opacity:.7">${nuevos.filter(n=>(n.estado||"pendiente")===k).length}</span></button>`).join("")}</div>`;
   if(nvTab==="pendiente"&&Object.keys(porOf).length){
-    h+=`<div class="box"><h4>📋 Pedir números a soporte</h4><p class="cmeta" style="margin:-4px 0 10px">El botón solo <b>copia el texto</b>; el caso lo registras tú en offix, en la oficina indicada (el patrocinador): Ayuda → Registra tu caso → Solicitudes → Emprendedor Fuxion → Modificar datos → pega y Registrar.</p><div style="display:flex;flex-wrap:wrap;gap:8px">${Object.entries(porOf).map(([of,ls])=>`<button class="btn sm ghost" data-nv-caso="${esc(of)}">📋 Copiar texto del caso · ${esc(ls[0].ini||of)} (${esc(of)}) · ${ls.length} socio${ls.length===1?"":"s"}</button>`).join("")}</div></div>`;
+    h+=`<div class="box"><h4>📋 Pedir números a soporte</h4><p class="cmeta" style="margin:-4px 0 10px">El caso <b>se registra solo</b> desde tu MacBook y su número aparece en la tarjeta. Si no aparece, este botón copia el texto para registrarlo tú en offix, en la oficina indicada (el patrocinador): Ayuda → Registra tu caso → Solicitudes → Emprendedor Fuxion → Modificar datos → pega y Registrar.</p><div style="display:flex;flex-wrap:wrap;gap:8px">${Object.entries(porOf).map(([of,ls])=>`<button class="btn sm ghost" data-nv-caso="${esc(of)}">📋 Copiar texto del caso · ${esc(ls[0].ini||of)} (${esc(of)}) · ${ls.length} socio${ls.length===1?"":"s"}</button>`).join("")}</div></div>`;
   }
   if(!lista.length)h+=`<div class="empty"><h3>${nvTab==="pendiente"?"🎉 Nadie pendiente":"Sin registros"}</h3><p>${nvTab==="pendiente"?"Cuando alguien se afilie en tus oficinas aparecerá aquí.":""}</p></div>`;
   h+=lista.map(nvTarjeta).join("");
@@ -593,6 +602,7 @@ function nvTarjeta(n){
     <div class="nvhead"><span class="nvini">${esc(n.ini||"—")}</span><div class="min"><b>${esc(nvTitle(n.nombre))}</b><small>${esc(n.codigo)} · ${esc(n.oficina||"")} · afiliación ${esc(n.semana_afiliacion||"")}</small></div>
       ${pend?`<button class="tag nvgen" data-nv-gen="${k}" title="Cambiar">${g==="socia"?"Socia":"Socio"} ⇄</button>`:""}</div>
     <div class="nvkpis"><span class="tag ${me_.activo?"":"w"}">${me_.activo?"Activo ✓":"Inactivo"}</span><span class="tag">${esc(me_.rango_actual||n.rango||"—")}</span><span class="tag">QV ${esc(me_.qv_total??n.pv_semana??0)} PV4</span>${ex?`<span class="tag" style="background:var(--accent-soft);color:var(--accent)">Ya está en Socios Clave</span>`:""}</div>
+    ${pend?nvCasoHtml(n):""}
     ${nvFichaHtml(n)}
     ${pend?`<div class="form nvform">
       <label class="f" style="flex:1 1 140px">País<select data-nv-pais="${k}"><option value="">—</option>${optsPais(n.pais||"").replace(/ selected/g,"").replace(`value="${n.pais}"`,`value="${n.pais}" selected`)}</select></label>
@@ -608,12 +618,14 @@ function nvTarjeta(n){
   </div>`;
 }
 document.addEventListener("click",async e=>{
-  const b=e.target.closest("[data-nv-abrir],[data-nv-tab],[data-nv-caso],[data-nv-gen],[data-nv-chat],[data-nv-ficha],[data-nv-bienv],[data-nv-vcf],[data-nv-add],[data-nv-desc],[data-nv-reabrir]");if(!b)return;
-  e.stopPropagation();const d=b.dataset;const n=nuevos.find(x=>x.codigo===(d.nvGen||d.nvChat||d.nvFicha||d.nvBienv||d.nvVcf||d.nvAdd||d.nvDesc||d.nvReabrir));
+  const b=e.target.closest("[data-nv-abrir],[data-nv-tab],[data-nv-caso],[data-nv-numcaso],[data-nv-impulso],[data-nv-gen],[data-nv-chat],[data-nv-ficha],[data-nv-bienv],[data-nv-vcf],[data-nv-add],[data-nv-desc],[data-nv-reabrir]");if(!b)return;
+  e.stopPropagation();const d=b.dataset;const n=nuevos.find(x=>x.codigo===(d.nvNumcaso||d.nvImpulso||d.nvGen||d.nvChat||d.nvFicha||d.nvBienv||d.nvVcf||d.nvAdd||d.nvDesc||d.nvReabrir));
   if("nvAbrir" in d){hojaNuevos();return;}
   if(d.nvTab){nvTab=d.nvTab;renderNuevos();return;}
-  if(d.nvCaso){const ls=nvPend().filter(x=>!x.telefono&&x.oficina===d.nvCaso);toast(await nvCopiar(nvCaso(ls))?`Caso copiado (${ls.length}). Pégalo en Registra tu caso`:"No se pudo copiar");return;}
+  if(d.nvCaso){const ls=nvPend().filter(x=>!x.telefono&&!nvCasos[x.codigo]&&x.oficina===d.nvCaso);toast(await nvCopiar(nvCaso(ls))?`Caso copiado (${ls.length}). Pégalo en Registra tu caso`:"No se pudo copiar");return;}
   if(!n)return;
+  if(d.nvNumcaso){toast(await nvCopiar(String(nvCasos[n.codigo]?.numero_caso||""))?"Número de caso copiado":"No se pudo copiar");return;}
+  if(d.nvImpulso){toast(await nvCopiar(nvCasoTxt(n))?"Texto copiado. Pégalo a soporte":"No se pudo copiar");return;}
   if(d.nvGen){await nvActualizar(n.codigo,{genero:nvGenero(n)==="socia"?"socio":"socia"});renderNuevos();return;}
   if(d.nvChat){const hr=new Date().getHours(),sal=hr<12?"Buenos días":hr<19?"Buenas tardes":"Buenas noches";window.open(`https://wa.me/${nvWa(n)}?text=${encodeURIComponent(`${sal} ${primer(nvTitle(n.nombre))}!`)}`,"_blank");return;}
   if(d.nvFicha){try{const blob=await nvFichaBlob(n);const f=new File([blob],`socio_${n.codigo}.png`,{type:"image/png"});
